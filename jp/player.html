@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Simple Audio Player</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body {
+      font-family: sans-serif;
+      padding: 20px;
+    }
+    .flex-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .audio-card {
+      flex: 1 1 120px;
+      border: 1px solid #ccc;
+      padding: 2px;
+      border-radius: 8px;
+      background: #f9f9f9;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .audio-card:hover {
+      background: #e6f7ff;
+    }
+    .audio-card h4 {
+      margin: 0;
+      font-size: 16px;
+    }
+    .audio-card.selected {
+      border-color: #1890ff;
+      background: #e6f7ff;
+    }
+    audio {
+      width: 100%;
+      margin-top: 30px;
+    }
+    .error {
+      color: red;
+      margin-top: 10px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #ff4d4f;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      font-size: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+      z-index: 9999;
+    }
+    .toast.show {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <h2>🎶 Gallery</h2>
+  <div class="flex-container" id="audioList"></div>
+  <audio id="audioPlayer" controls>Your browser does not support the audio element.</audio>
+  <div class="error" id="errorMsg"></div>
+  <div class="toast" id="toast"></div>
+  <script>
+// 清音 syllabic-list voiceless (adj.清音的)
+var kanas = [
+	"あaア,いiイ,うuウ,えeエ,おoオ",
+	"かkaカ,きkiキ,くkuク,けkeケ,こkoコ",
+	"さsaサ,しshiシ,すsuス,せseセ,そsoソ",
+	"たtaタ,ちchiチ,つtsuツ,てteテ,とtoト",
+	"なnaナ,にniニ,ぬnuヌ,ねneネ,のnoノ",
+	"はhaハ,ひhiヒ,ふfuフ,へheヘ,ほhoホ",
+	"まmaマ,みmiミ,むmuム,めmeメ,もmoモ",
+	"やyaヤ,,ゆyuユ,,よyoヨ",
+	"らraラ,りriリ,るruル,れreレ,ろroロ",
+	"わwaワ,,,,をwoヲ",
+	"んnン,,,,"
+]; // kanas3.map(it=>it.split(',').map(s=>s.split(/\b/)))
+// 浊音 syllabic-list Dullness (沉闷; 迟钝; 暗淡; 浊音)
+var kanas2 = [ // 注意「じ」「ぢ」都读“ji”，「ず」「づ」都读“zu”
+	"がgaガ,ぎgiギ,ぐguグ,げgeゲ,ごgoゴ",
+	"ざzaザ,じjiジ,ずzuズ,ぜzeゼ,ぞzoゾ",
+	"だdaダ,ぢdiヂ,づduヅ,でdeデ,どdoド",
+	"ばbaバ,びbiビ,ぶbuブ,べbeベ,ぼboボ",
+	"ぱpaパ,ぴpiピ,ぷpuプ,ぺpeペ,ぽpoポ" // 半浊音
+]; // https://zhuanlan.zhihu.com/p/34579162 https://baijiahao.baidu.com/s?id=1661200404559073058
+// 拗音 syllabic-list Obstinate (固执的; 顽固; 顽固的; 倔强)
+var kanas3 = [
+	"きゃkyaキャ,きゅkyuキュ,きょkyoキョ",
+	"ぎゃgyaギャ,ぎゅgyuギュ,ぎょgyoギョ",
+	"しゃshaシャ,しゅshuシュ,しょshoショ",
+	"じゃjaジャ,じゅjuジュ,じょjoジョ",
+	"ちゃchaチャ,ちゅchuチュ,ちょchoチョ",
+	"ぢゃjaヂャ,ぢゅjuヂュ,ぢょjoヂョ",
+	"にゃnyaニャ,にゅnyuニュ,にょnyoニョ",
+	"ひゃhyaヒャ,ひゅhyuヒュ,ひょhyoヒョ",
+	"びゃbyaビャ,びゅbyuビュ,びょbyoビョ",
+	"ぴゃpyaピャ,ぴゅpyuピュ,ぴょpyoピョ",
+	"みゃmyaミャ,みゅmyuミュ,みょmyoミョ",
+	"りゃryaリャ,りゅryuリュ,りょryoリョ"
+];
+
+	const wavFiles = [...kanas, ...kanas2, ...kanas3].map(it => it.split(',')).flat().filter(Boolean);
+	
+    const container = document.getElementById("audioList");
+    const player = document.getElementById("audioPlayer");
+	const errorMsg = document.getElementById("errorMsg");
+
+    wavFiles.forEach((name, index) => {
+      const card = document.createElement("div");
+      card.className = "audio-card";
+      card.setAttribute("data-name", name);
+
+      const title = document.createElement("h4");
+      title.textContent = `${index + 1}. ${name}`;
+
+      card.appendChild(title);
+      container.appendChild(card);
+    });
+
+    container.addEventListener("click", (e) => {
+      const card = e.target.closest(".audio-card");
+      if (card && card.dataset.name) {
+        let current = document.querySelector('.audio-card.selected');
+        current?.classList.remove('selected');
+        card.classList.add('selected');
+        const filename = card.dataset.name + '.wav';
+        errorMsg.textContent = ''; // Clear previous errors
+        player.src = filename;
+        player.play().catch(err => {
+          console.error(`Playback error for ${filename}`, err);
+          showToast(`⚠️ Failed to play '${filename}': ${err.name} - ${err.message}`);
+        });
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      let current = document.querySelector('.audio-card.selected');
+      let target;
+
+      if (!current) {
+        const cards = [...document.querySelectorAll('.audio-card')];
+        // No selection yet — start with first or last based on arrow
+        target = e.key === 'ArrowRight' ? cards[0]
+              : e.key === 'ArrowLeft' ? cards[cards.length - 1]
+              : null;
+      } else {
+        // Move to next or previous
+        target = e.key === 'ArrowRight' ? current.nextElementSibling
+              : e.key === 'ArrowLeft' ? current.previousElementSibling
+              : null;
+
+        // Wrap around if needed
+        if (!target || !target.classList.contains('audio-card')) {
+          const cards = [...document.querySelectorAll('.audio-card')];
+          target = e.key === 'ArrowRight' ? cards[0] : cards[cards.length - 1];
+        }
+      }
+
+      if (target?.classList.contains('audio-card')) {
+        current?.classList.remove('selected');
+        target.classList.add('selected');
+         const filename = target.dataset.name + '.wav';
+        player.src = filename;
+        player.play().catch(err => {
+          console.error(`Playback error for ${filename}`, err);
+          showToast(`⚠️ Failed to play '${filename}': ${err.name} - ${err.message}`);
+        });
+      }
+    });
+
+  // Runtime audio error listener
+  player.addEventListener("error", () => {
+    const src = player.src.split('/').pop();
+    const mediaError = player.error;
+    let message = `⚠️ Error loading '${src}': `;
+
+    switch (mediaError?.code) {
+      case MediaError.MEDIA_ERR_ABORTED:
+        message += 'Playback aborted.';
+        break;
+      case MediaError.MEDIA_ERR_NETWORK:
+        message += 'Network error occurred.';
+        break;
+      case MediaError.MEDIA_ERR_DECODE:
+        message += 'Decoding error — file may be corrupted or unsupported.';
+        break;
+      case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message += 'File format not supported or source not found.';
+        break;
+      default:
+        message += 'Unknown error.';
+    }
+
+    showToast(message);
+    console.error(`Audio error for ${src}`, mediaError);
+  });
+
+function showToast(message, duration = 3000) {
+  const toast = document.getElementById('toast');
+  toast.textContent = message;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), duration);
+  errorMsg.textContent = message;
+}
+
+  </script>
+</body>
+</html>
